@@ -12,7 +12,7 @@ from .evidence import custom_evidence_payload
 from .extractor import merge_duplicate_experiences
 from .providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDER_KEY, ProviderProfile, get_provider
 from . import safegold_performance_marketer as safegold_marketing
-from .roles import RoleProfile, get_role_profile
+from .roles import COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
 from .rubric_contract import rubric_input_issue
 
 BATCH_SIZE = 5
@@ -358,9 +358,9 @@ def _response_content(response: Any, provider: ProviderProfile) -> str:
 
 def _candidate_payload(candidate: dict[str, Any], role: RoleProfile) -> dict[str, Any]:
     experiences = candidate.get("experiences") or []
-    if role.key in {"backend", "ai_engineer_trj", "head_sales", "zeiss_visiogen", "peeko", "peeko2", "sde3", "fe_orange", "safegold", "lucio"}:
+    if role.key in {"backend", "ai_engineer_trj", "head_sales", "zeiss_visiogen", "peeko", "peeko2", "sde3", "fe_orange", "safegold", "lucio", COPYWRITER_ROLE_KEY}:
         experiences = merge_duplicate_experiences(
-            experiences, preserve_employment_details=role.key in {"peeko", "peeko2", "safegold", "lucio"}
+            experiences, preserve_employment_details=role.key in {"peeko", "peeko2", "safegold", "lucio", COPYWRITER_ROLE_KEY}
         )
     candidate = {**candidate, "experiences": experiences}
     payload = {
@@ -401,6 +401,17 @@ def _candidate_payload(candidate: dict[str, Any], role: RoleProfile) -> dict[str
         from .dates import prepare_experience_dates
 
         filtered_payload["Projects"] = prepare_experience_dates(filtered_payload["Projects"], date.today())
+    if role.key == COPYWRITER_ROLE_KEY:
+        # The name helps match bylines. Other identity fields stay in Python.
+        for key in ("LinkedIn Profile ID", "LinkedIn URL"):
+            filtered_payload.pop(key)
+        for section in ("Projects", "Volunteer Experience"):
+            if section in filtered_payload:
+                filtered_payload[section] = [
+                    {field: value for field, value in project.items() if field != "technologies"}
+                    for project in filtered_payload[section]
+                    if project.get("name") or project.get("description")
+                ]
     if role.key == "safegold" and filtered_payload.get("Projects"):
         filtered_payload["Projects"] = [
             {field: project[field] for field in ("name", "description", "technologies") if field in project}

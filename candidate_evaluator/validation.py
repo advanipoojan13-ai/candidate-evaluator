@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from . import safegold_performance_marketer as safegold_marketing
-from .roles import RoleProfile, get_role_profile
+from .roles import COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
 
 
 SDE3_RATIONALE_MAX_WORDS = 150
@@ -256,7 +256,7 @@ def apply_calculated_fields(
 
     experiences = candidate.get("experiences") or []
     current = next((experience for experience in experiences if experience.get("is_current")), None)
-    current = current or (experiences[0] if experiences and role.key not in {"safegold", "lucio"} else {})
+    current = current or (experiences[0] if experiences and role.key not in {"safegold", "lucio", COPYWRITER_ROLE_KEY} else {})
     if "Current Company" in role.grading_columns:
         calculated["Current Company"] = current.get("company_name", "")
     if "Current Title" in role.grading_columns:

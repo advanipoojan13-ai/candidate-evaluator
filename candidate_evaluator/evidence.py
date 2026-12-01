@@ -59,6 +59,9 @@ def custom_evidence_payload(candidate: dict[str, Any], evidence_sources: list[st
         "Skills": ("Skills", candidate.get("skills") or []),
         "Languages": ("Languages", candidate.get("languages") or []),
         "Education": ("Education", candidate.get("education") or []),
+        "Volunteer Experience": ("Volunteer Experience", candidate.get("volunteer_experiences") or []),
+        "Publications": ("Publications", candidate.get("publications") or []),
+        "Writing Samples": ("Writing Samples", candidate.get("writing_samples") or []),
     }
     for source, (payload_name, value) in direct_fields.items():
         if source in selected and _has_value(value):

@@ -103,7 +103,7 @@ def _looks_like_profile(record: dict[str, Any]) -> bool:
 def normalize_candidate(
     profile: dict[str, Any], index: int, *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
-    safegold_marketing: bool = False, lucio: bool = False,
+    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False,
 ) -> dict[str, Any]:
     specifics = _linkedin_specifics(profile)
     experience_items, current_positions = _experience_items(profile, specifics)
@@ -113,6 +113,7 @@ def normalize_candidate(
         _normalize_experience(
             exp, i, unipile=is_unipile, current_position=current_positions,
             head_sales=head_sales_unipile, peeko=peeko, safegold=safegold, lucio=lucio,
+            lucio_copywriter=lucio_copywriter,
         )
         for i, exp in enumerate(experience_items)
         if isinstance(exp, dict) and (exp or not head_sales_unipile)
@@ -120,7 +121,10 @@ def normalize_candidate(
     if safegold_marketing:
         experiences, marketing_sources = _marketing_evidence(profile, specifics, unipile=is_unipile)
     education_items = _first_list(profile.get("education"), specifics.get("education"))
-    education = [_format_education(edu) for edu in education_items if isinstance(edu, dict)]
+    education = [
+        _format_education(edu, degree_only=lucio_copywriter)
+        for edu in education_items if isinstance(edu, dict)
+    ]
     public_identifier = _first_nonempty(profile.get("publicIdentifier"), profile.get("public_identifier"))
     linkedin_url = _first_nonempty(
         profile.get("linkedinUrl"), profile.get("public_profile_url"), profile.get("profile_url")
@@ -183,6 +187,7 @@ def normalize_candidate(
         candidate["employer_data"] = _first_value(
             profile.get("employer_data"), specifics.get("employer_data"),
         )
+    if lucio or lucio_copywriter:
         candidate["volunteer_experiences"] = _normalize_projects(
             _first_list(
                 profile.get("volunteer_experiences"), profile.get("volunteering"),
@@ -190,6 +195,12 @@ def normalize_candidate(
             ),
             include_dates=True,
         )
+    if lucio_copywriter:
+        candidate["publications"] = _normalize_writing_entries(profile, specifics, "publications")
+        candidate["writing_samples"] = [
+            *_normalize_writing_entries(profile, specifics, "writingSamples", "writing_samples"),
+            *_normalize_writing_entries(profile, specifics, "featured", "featuredItems", "featured_items"),
+        ]
     candidate["source_row"] = build_source_row(candidate)
     return candidate
 
@@ -197,12 +208,13 @@ def normalize_candidate(
 def normalize_candidates(
     profiles: list[dict[str, Any]], *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
-    safegold_marketing: bool = False, lucio: bool = False,
+    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False,
 ) -> list[dict[str, Any]]:
     candidates = [
         normalize_candidate(
             profile, index, head_sales=head_sales, include_project_dates=include_project_dates,
             peeko=peeko, safegold=safegold, safegold_marketing=safegold_marketing, lucio=lucio,
+            lucio_copywriter=lucio_copywriter,
         )
         for index, profile in enumerate(profiles)
     ]
@@ -394,6 +406,7 @@ def merge_duplicate_experiences(
 def _normalize_experience(
     exp: dict[str, Any], index: int, *, unipile: bool = False, current_position: bool = False,
     head_sales: bool = False, peeko: bool = False, safegold: bool = False, lucio: bool = False,
+    lucio_copywriter: bool = False,
 ) -> dict[str, Any]:
     start_value = _first_raw(exp, "startDate", "start", "started_on")
     end_value = _first_raw(exp, "endDate", "end", "ended_on")
@@ -408,7 +421,7 @@ def _normalize_experience(
     # ``ended_on: null``. Both shapes mean the role is open-ended.
     unipile_open_ended = False
     if unipile and end_value in (None, ""):
-        if peeko or safegold or lucio:
+        if peeko or safegold or lucio or lucio_copywriter:
             try:
                 parsed_start = _parse_date(start_date)
             except ValueError:
@@ -497,6 +510,33 @@ def _normalize_projects(value: Any, *, include_dates: bool = False) -> list[dict
     return projects
 
 
+def _normalize_writing_entries(
+    profile: dict[str, Any], specifics: dict[str, Any], *keys: str
+) -> list[dict[str, str]]:
+    items = _first_list(*(source.get(key) for source in (profile, specifics) for key in keys))
+    entries = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        date_text = _format_date(_first_raw(item, "publishedDate", "published_date", "date"))
+        fields = {
+            "title": _first_nonempty(item.get("title"), item.get("name")),
+            "description": _first_nonempty(item.get("description"), item.get("summary")),
+            "byline": _first_nonempty(item.get("byline"), _object_name(item.get("author")),
+                                    ", ".join(_string_list(item.get("authors")))),
+            "excerpt": _first_nonempty(item.get("excerpt"), item.get("snippet")),
+        }
+        evidence = {
+            key: value for key, value in fields.items()
+            if value and not re.fullmatch(r"(?:https?://|www\.)\S+", value, re.IGNORECASE)
+        }
+        if evidence:
+            if date_text:
+                evidence["published_date"] = date_text
+            entries.append(evidence)
+    return entries
+
+
 def _has_normalized_value(value: Any) -> bool:
     if isinstance(value, str):
         return bool(value.strip())
@@ -533,7 +573,7 @@ def _format_experience_for_cell(exp: dict[str, Any]) -> str:
     return " | ".join(str(part).strip() for part in parts if _clean(part))
 
 
-def _format_education(edu: dict[str, Any]) -> str:
+def _format_education(edu: dict[str, Any], *, degree_only: bool = False) -> str:
     school = _first_nonempty(edu.get("schoolName"), _object_name(edu.get("school")))
     degree = _object_name(edu.get("degree"))
     field = _first_nonempty(
@@ -548,6 +588,13 @@ def _format_education(edu: dict[str, Any]) -> str:
             _format_date(_first_raw(edu, "end", "ended_on")),
         ),
     )
+    if degree_only:
+        status = _first_nonempty(edu.get("completionStatus"), edu.get("completion_status"), edu.get("status"))
+        if _first_raw(edu, "isCurrent", "is_current", "current") is True:
+            status = status or "In progress"
+        if _first_raw(edu, "isCompleted", "is_completed", "completed") is True:
+            status = status or "Completed"
+        return " | ".join(part for part in (degree, field, period, status) if part)
     return " | ".join(part for part in (school, degree, field, period) if part)
 
 

@@ -44,6 +44,7 @@ from candidate_evaluator.progress import (
 from candidate_evaluator.providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDER_KEY, get_provider, provider_options
 from candidate_evaluator.rubric_contract import rubric_input_issue
 from candidate_evaluator.roles import (
+    COPYWRITER_ROLE_KEY,
     CUSTOM_EVIDENCE_SOURCES,
     CUSTOM_ROLE_KEY,
     DEFAULT_CUSTOM_ROLE_CONFIG,
@@ -376,6 +377,7 @@ def _default_rubric_path(role_key: str) -> str:
         "peeko2": "peeko2.md",
         "safegold": "safegold.md",
         "lucio": "lucio.md",
+        COPYWRITER_ROLE_KEY: "lucio_copywriter.md",
     }
     if role_key in bundled_rubrics:
         bundled = Path(__file__).parent / "rubrics" / bundled_rubrics[role_key]
@@ -391,20 +393,21 @@ def _load_inputs(
     head_sales = role_key == "head_sales"
     safegold_marketing = role_key == "safegold_performance_marketer"
     lucio = role_key == "lucio"
-    include_project_dates = role_key in {"fe_orange", "lucio"} or safegold_marketing
+    lucio_copywriter = role_key == COPYWRITER_ROLE_KEY
+    include_project_dates = role_key in {"fe_orange", "lucio", COPYWRITER_ROLE_KEY} or safegold_marketing
     peeko = role_key in {"peeko", "peeko2"}
     safegold = role_key == "safegold"
     try:
         if json_upload is not None:
             candidates = _candidates_from_json_text(
                 json_upload.getvalue().decode("utf-8"), head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio,
+                safegold_marketing, lucio, lucio_copywriter,
             )
         elif sample_path:
             path = Path(sample_path)
             candidates = _candidates_from_json_path(
                 str(path), path.stat().st_mtime_ns, head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio,
+                safegold_marketing, lucio, lucio_copywriter,
             )
     except Exception as exc:
         st.error(f"Could not read LinkedIn JSON: {exc}")
@@ -423,11 +426,12 @@ def _load_inputs(
 def _candidates_from_json_text(
     text: str, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
+    lucio_copywriter: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles_from_text(text, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
-        safegold_marketing=safegold_marketing, lucio=lucio,
+        safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
     )
 
 
@@ -435,11 +439,12 @@ def _candidates_from_json_text(
 def _candidates_from_json_path(
     path: str, _mtime_ns: int, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
+    lucio_copywriter: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles(path, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
-        safegold_marketing=safegold_marketing, lucio=lucio,
+        safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
     )
 
 

@@ -26,6 +26,7 @@ Use **Evaluation role** to choose the scoring mode:
 - **Head Sales** uses a user-uploaded rubric and a fixed 60-point component-scoring contract. The model returns Evidence, Impact, and Duration points; Python calculates weighted capability scores, the final score, and deterministic rank numbers.
 - **SDE3** uses the bundled 62-point Agentic AI Technical Lead rubric. Python prepares the date and duration inputs, the model applies the rubric, Python validates and calculates the scores, and a separate request explains those fixed scores.
 - **FE orange** uses the bundled Founding AI Engineer rubric, worth 133 points. C1 (shipped agentic/LLM product) and C10 (backend/full-stack engineering) use Evidence + Recency + Duration; C2-C9 use Evidence only. Python applies the ten multipliers and calculates the total and rank. The model returns 14 raw components, up to three evidence points, uncertainties, and a rationale capped at 50 words.
+- **Cardboard — Growth (Performance)** uses the bundled 50-point LinkedIn rubric, filters profile evidence with original JSON paths, and exports seven validated scores with a calculated total.
 - **Custom Role** creates a validated scoring contract from a role name, scoring categories, category maxima, optional discrete scores, outcome bands, and permitted LinkedIn evidence sources.
 
 Backend Engineer automatically loads `rubrics/backend_engineer.md`, AI Engineer TRJ automatically loads `rubrics/ai_engineer_trj.md`, and SDE3 automatically loads `rubrics/sde3.md`. You may still upload a replacement rubric, but it must preserve the selected role's scoring categories and output contract.
@@ -37,6 +38,12 @@ FE orange shows and exports one weighted score per capability, Final Score (/133
 Head Sales does not load a bundled rubric. Select the role and upload a compatible Markdown rubric for every new run.
 
 Each saved run stores its role. Custom runs also store the complete custom configuration, so resume/retry/export use the same schema that the run started with.
+
+## Cardboard — Growth (Performance)
+
+Select **Cardboard — Growth (Performance)** and upload the LinkedIn JSON. The bundled rubric loads automatically. Upload a revised Markdown file to use it for a new run. Keep the criteria summary and tier tables in agreement when changing allowed scores. Each saved run uses the rubric it started with.
+
+The model cites original JSON fields for positive scores. Python checks those quotes, the allowed scores, and the total. Source quotes and criterion audit data are retained in the saved run, while CSV and Excel contain the candidate-facing evaluation columns.
 
 ## Custom Roles
 

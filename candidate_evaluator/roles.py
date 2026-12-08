@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from . import peeko, peeko2, safegold_performance_marketer as safegold_marketing
+from .cardboard import CARDBOARD_ROLE_KEY, CARDBOARD_ROLE_LABEL, build_cardboard_role
 from .constants import SOURCE_COLUMNS
 from .evidence import (
     CUSTOM_EVIDENCE_SOURCES,
@@ -70,6 +71,7 @@ class RoleProfile:
     component_scoring: Optional[OrderedDict[str, ComponentScoreRule]] = None
     experience_fields: Optional[list[str]] = None
     decimal_component_columns: tuple[str, ...] = ()
+    criterion_ids: tuple[str, ...] = ()
 
     @property
     def output_columns(self) -> list[str]:
@@ -1268,11 +1270,16 @@ ROLE_PROFILES["portfolio_links"] = RoleProfile(
 def role_options() -> dict[str, str]:
     return {
         **{profile.label: profile.key for profile in ROLE_PROFILES.values()},
+        CARDBOARD_ROLE_LABEL: CARDBOARD_ROLE_KEY,
         "Custom Role": CUSTOM_ROLE_KEY,
     }
 
 
-def get_role_profile(role_key: Optional[str], custom_config: Optional[dict[str, Any]] = None) -> RoleProfile:
+def get_role_profile(
+    role_key: Optional[str], custom_config: Optional[dict[str, Any]] = None, *, rubric_text: str | None = None
+) -> RoleProfile:
+    if role_key == CARDBOARD_ROLE_KEY:
+        return build_cardboard_role(rubric_text)
     if role_key == CUSTOM_ROLE_KEY:
         return build_custom_role_profile(custom_config or DEFAULT_CUSTOM_ROLE_CONFIG)
     return ROLE_PROFILES.get(role_key or DEFAULT_ROLE_KEY, ROLE_PROFILES[DEFAULT_ROLE_KEY])

@@ -42,6 +42,7 @@ from candidate_evaluator.progress import (
     set_current,
 )
 from candidate_evaluator.providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDER_KEY, get_provider, provider_options
+from candidate_evaluator.cardboard import CARDBOARD_ROLE_KEY, CARDBOARD_RUBRIC
 from candidate_evaluator.rubric_contract import rubric_input_issue
 from candidate_evaluator.roles import (
     COPYWRITER_ROLE_KEY,
@@ -95,7 +96,10 @@ def main() -> None:
 
     candidates, rubric_text = _load_inputs(json_upload, sample_path, rubric_upload, rubric_path, role_key)
     custom_role_config, custom_role_errors = _custom_role_editor(role_key)
-    role = None if custom_role_errors else get_role_profile(role_key, custom_role_config)
+    try:
+        role = None if custom_role_errors else get_role_profile(role_key, custom_role_config, rubric_text=rubric_text)
+    except ValueError:
+        role = None
 
     _show_preview(candidates, rubric_text, role)
     _show_run_controls(
@@ -378,6 +382,7 @@ def _default_rubric_path(role_key: str) -> str:
         "safegold": "safegold.md",
         "lucio": "lucio.md",
         COPYWRITER_ROLE_KEY: "lucio_copywriter.md",
+        CARDBOARD_ROLE_KEY: CARDBOARD_RUBRIC.name,
     }
     if role_key in bundled_rubrics:
         bundled = Path(__file__).parent / "rubrics" / bundled_rubrics[role_key]
@@ -397,17 +402,18 @@ def _load_inputs(
     include_project_dates = role_key in {"fe_orange", "lucio", COPYWRITER_ROLE_KEY} or safegold_marketing
     peeko = role_key in {"peeko", "peeko2"}
     safegold = role_key == "safegold"
+    preserve_cardboard_evidence = role_key == CARDBOARD_ROLE_KEY
     try:
         if json_upload is not None:
             candidates = _candidates_from_json_text(
-                json_upload.getvalue().decode("utf-8"), head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio, lucio_copywriter,
+                json_upload.getvalue().decode("utf-8-sig"), head_sales, include_project_dates, peeko, safegold,
+                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence,
             )
         elif sample_path:
             path = Path(sample_path)
             candidates = _candidates_from_json_path(
                 str(path), path.stat().st_mtime_ns, head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio, lucio_copywriter,
+                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence,
             )
     except Exception as exc:
         st.error(f"Could not read LinkedIn JSON: {exc}")
@@ -426,25 +432,27 @@ def _load_inputs(
 def _candidates_from_json_text(
     text: str, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
-    lucio_copywriter: bool = False,
+    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles_from_text(text, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
         safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
+        preserve_cardboard_evidence=preserve_cardboard_evidence,
     )
 
 
 @st.cache_data(show_spinner=False)
 def _candidates_from_json_path(
-    path: str, _mtime_ns: int, head_sales: bool, include_project_dates: bool = False,
+    path: str, mtime_ns: int, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
-    lucio_copywriter: bool = False,
+    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles(path, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
         safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
+        preserve_cardboard_evidence=preserve_cardboard_evidence,
     )
 
 
@@ -453,7 +461,7 @@ def _show_preview(candidates: list[dict[str, Any]], rubric_text: str, role: Role
     st.write(f"Candidates loaded: {len(candidates)}")
     st.write(f"Rubric loaded: {'yes' if rubric_text else 'no'}")
     if role is None:
-        st.warning("Complete the custom role setup before starting an evaluation.")
+        st.warning("Resolve the role or rubric setup before starting an evaluation.")
         return
     if role.key == "fe_orange":
         st.caption(
@@ -503,6 +511,8 @@ def _run_matches_role_config(
     provider_key: str,
     model: str,
     reasoning_effort: str,
+    *,
+    rubric_text: str | None = None,
 ) -> bool:
     try:
         status = load_status(run_id)
@@ -518,6 +528,11 @@ def _run_matches_role_config(
         return False
     if role_key == CUSTOM_ROLE_KEY:
         return status.get("custom_role_config") == custom_role_config
+    if role_key == CARDBOARD_ROLE_KEY:
+        try:
+            return (run_dir(run_id) / "rubric.md").read_text(encoding="utf-8") == (rubric_text or "").replace("\r\n", "\n")
+        except OSError:
+            return False
     return True
 
 
@@ -539,7 +554,12 @@ def _show_run_controls(
     selected_run_label = st.selectbox("Resume run", options=[""] + list(existing_run_options), index=0)
     selected_run = existing_run_options.get(selected_run_label, "")
     selected_run_status = load_status(selected_run) if selected_run else {}
-    selected_run_role = role_for_run(selected_run) if selected_run else None
+    saved_rubric_issue = ""
+    try:
+        selected_run_role = role_for_run(selected_run) if selected_run else None
+    except (ValueError, OSError) as exc:
+        selected_run_role = None
+        saved_rubric_issue = f"Could not load the saved role: {exc}"
     selected_run_issues = (
         _candidate_input_issues_for_role(load_candidates(selected_run), selected_run_role)
         if selected_run_role
@@ -558,9 +578,11 @@ def _show_run_controls(
             f"`{selected_run_status.get('model', 'unknown')}`{reasoning_label}."
         )
 
-    configured_role = None if custom_role_errors else get_role_profile(role_key, custom_role_config)
-    current_rubric_issue = rubric_input_issue(rubric_text, configured_role) if configured_role else ""
-    saved_rubric_issue = ""
+    try:
+        configured_role = None if custom_role_errors else get_role_profile(role_key, custom_role_config, rubric_text=rubric_text)
+        current_rubric_issue = rubric_input_issue(rubric_text, configured_role) if configured_role else ""
+    except ValueError as exc:
+        current_rubric_issue = str(exc)
     if selected_run_role:
         try:
             saved_rubric = (run_dir(selected_run) / "rubric.md").read_text(encoding="utf-8")
@@ -588,7 +610,7 @@ def _show_run_controls(
             disabled=not selected_run or bool(saved_rubric_issue),
         )
     with col3:
-        export_clicked = st.button("Save exports", disabled=not selected_run)
+        export_clicked = st.button("Save exports", disabled=selected_run_role is None)
 
     session_run = st.session_state.get("active_run_id", "")
     if session_run and not _run_matches_role_config(
@@ -598,6 +620,7 @@ def _show_run_controls(
         provider_key,
         model,
         reasoning_effort,
+        rubric_text=rubric_text,
     ):
         session_run = ""
     active_run = selected_run or session_run
@@ -641,9 +664,9 @@ def _show_run_controls(
         csv_path, xlsx_path = save_exports(selected_run, rows)
         st.success(f"Saved exports: {csv_path} and {xlsx_path}")
 
-    if active_run and not ran_evaluation:
-        _show_evaluation_status(active_run, parallel_calls)
-    if active_run:
+    if active_run and (not selected_run or selected_run_role is not None):
+        if not ran_evaluation:
+            _show_evaluation_status(active_run, parallel_calls)
         _show_downloads(active_run)
 
 

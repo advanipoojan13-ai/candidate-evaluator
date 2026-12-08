@@ -106,6 +106,7 @@ def build_cardboard_role(rubric_text: str | None = None) -> RoleProfile:
             "Employer descriptions and served markets can establish company context. They do not establish the candidate's own actions.",
             "Use the exact source_path keys from the payload and verbatim excerpts for every audit citation. Cite multiple excerpts when needed.",
             "For each criterion include the evidence state, matched tier, short reason, associated role or project when stated, and any supporting or contradictory quotes. Use an empty sources list for a zero without relevant quotes.",
+            "Use Mention only when a mention qualifies under the rubric at that criterion's lowest positive score.",
             "Python builds Strongest Evidence from the validated positive-score audit citations.",
             "Explain every zero and material date issue in Missing or Unclear Information. Use an empty string where a text field has no information, except where the rubric prescribes wording.",
             "Keep Score Rationale to 50 words. Python fills the total, current company and current title.",
@@ -185,8 +186,9 @@ def finalize_cardboard_row(row: dict[str, Any], candidate: dict[str, Any], role:
     scored_citations: list[tuple[int, list[tuple[str, str]]]] = []
     for criterion, column in zip(role.criterion_ids, role.category_scores):
         score = row.get(column)
-        if type(score) is not int or score not in role.allowed_scores[column]:
-            raise ValueError(f"{criterion} ({column}) requires one of {sorted(role.allowed_scores[column])} as a JSON integer.")
+        allowed_scores = role.allowed_scores[column]
+        if type(score) is not int or score not in allowed_scores:
+            raise ValueError(f"{criterion} ({column}) requires one of {sorted(allowed_scores)} as a JSON integer.")
         entry = audit[criterion]
         audit_fields = {"evidence_state", "role_or_project", "anchor_matched", "reason", "sources"}
         if not isinstance(entry, dict) or set(entry) != audit_fields:
@@ -194,8 +196,12 @@ def finalize_cardboard_row(row: dict[str, Any], candidate: dict[str, Any], role:
         if any(not isinstance(entry[key], str) for key in audit_fields - {"sources"}):
             raise ValueError(f"{criterion} audit text must be strings.")
         state = entry["evidence_state"]
-        if state not in EVIDENCE_STATES or (score == 0) != (state == EVIDENCE_STATES[2]) or (state == "Mention only" and score != 1):
+        if state not in EVIDENCE_STATES or (score == 0) != (state == EVIDENCE_STATES[2]):
             raise ValueError(f"{criterion} audit state does not match its score.")
+        if state == "Mention only":
+            mention_score = min(value for value in allowed_scores if value > 0)
+            if score != mention_score:
+                raise ValueError(f"{criterion} Mention only requires the lowest positive rubric score ({mention_score}).")
         citations = _checked_citations(entry["sources"], sources, criterion)
         if not entry["reason"].strip() or (score and (not citations or not entry["anchor_matched"].strip())):
             raise ValueError(f"{criterion} requires a reason and each positive score requires an anchor and original quote.")

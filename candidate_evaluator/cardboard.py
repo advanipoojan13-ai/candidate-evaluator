@@ -90,7 +90,7 @@ def build_cardboard_role(rubric_text: str | None = None) -> RoleProfile:
         key=CARDBOARD_ROLE_KEY,
         label=CARDBOARD_ROLE_LABEL,
         role_name=CARDBOARD_ROLE_LABEL,
-        grading_columns=[*outputs[2:], AUDIT_COLUMN],
+        grading_columns=[*(column for column in outputs[2:] if column != STRONGEST_EVIDENCE), AUDIT_COLUMN],
         category_scores=category_scores,
         allowed_scores=allowed_scores,
         total_column=total_column,
@@ -106,7 +106,7 @@ def build_cardboard_role(rubric_text: str | None = None) -> RoleProfile:
             "Employer descriptions and served markets can establish company context. They do not establish the candidate's own actions.",
             "Use the exact source_path keys from the payload and verbatim excerpts for every audit citation. Cite multiple excerpts when needed.",
             "For each criterion include the evidence state, matched tier, short reason, associated role or project when stated, and any supporting or contradictory quotes. Use an empty sources list for a zero without relevant quotes.",
-            "For Strongest Evidence, return up to three exact citations from positive-score audit entries. If all scores are zero, return an empty list.",
+            "Python builds Strongest Evidence from the validated positive-score audit citations.",
             "Explain every zero and material date issue in Missing or Unclear Information. Use an empty string where a text field has no information, except where the rubric prescribes wording.",
             "Keep Score Rationale to 50 words. Python fills the total, current company and current title.",
         ],
@@ -137,9 +137,24 @@ def cardboard_output_schema(role: RoleProfile) -> dict[str, Any]:
         }
     )
     return {
-        STRONGEST_EVIDENCE: {"type": "array", "items": citation, "maxItems": 3},
         AUDIT_COLUMN: _object_schema({criterion: audit for criterion in role.criterion_ids}),
     }
+
+
+_QUOTE_TYPOGRAPHY = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
+
+
+def _original_excerpt(original: str, quote: str) -> str | None:
+    if not quote.strip():
+        return None
+    if quote in original:
+        return quote
+
+    # Typography translation preserves character offsets. Match the same
+    # wording across whitespace differences, then store the actual source text.
+    pieces = [re.escape(piece) for piece in quote.translate(_QUOTE_TYPOGRAPHY).split()]
+    match = re.search(r"\s+".join(pieces), original.translate(_QUOTE_TYPOGRAPHY))
+    return original[match.start():match.end()] if match else None
 
 
 def _checked_citations(value: Any, sources: dict[str, Any], label: str) -> list[tuple[str, str]]:
@@ -151,9 +166,10 @@ def _checked_citations(value: Any, sources: dict[str, Any], label: str) -> list[
             raise ValueError(f"{label} citations require a source path and quote.")
         path, quote = item["source_path"], item["quote"]
         original = sources.get(path) if isinstance(path, str) else None
-        if not isinstance(original, str) or not isinstance(quote, str) or not quote.strip() or quote not in original:
+        excerpt = _original_excerpt(original, quote) if isinstance(original, str) and isinstance(quote, str) else None
+        if excerpt is None:
             raise ValueError(f"{label} has a quote that does not match its original profile field: {path!r}.")
-        citations.append((path, quote))
+        citations.append((path, excerpt))
     return citations
 
 
@@ -165,7 +181,8 @@ def finalize_cardboard_row(row: dict[str, Any], candidate: dict[str, Any], role:
     audit = row.get(AUDIT_COLUMN)
     if not isinstance(audit, dict) or set(audit) != set(role.criterion_ids):
         raise ValueError("Cardboard requires an audit entry for every criterion.")
-    positive_citations = set()
+    validated_audit = {}
+    scored_citations: list[tuple[int, list[tuple[str, str]]]] = []
     for criterion, column in zip(role.criterion_ids, role.category_scores):
         score = row.get(column)
         if type(score) is not int or score not in role.allowed_scores[column]:
@@ -182,18 +199,24 @@ def finalize_cardboard_row(row: dict[str, Any], candidate: dict[str, Any], role:
         citations = _checked_citations(entry["sources"], sources, criterion)
         if not entry["reason"].strip() or (score and (not citations or not entry["anchor_matched"].strip())):
             raise ValueError(f"{criterion} requires a reason and each positive score requires an anchor and original quote.")
+        validated_audit[criterion] = {
+            **entry,
+            "sources": [{"source_path": path, "quote": quote} for path, quote in citations],
+        }
         if score:
-            positive_citations.update(citations)
+            scored_citations.append((score, citations))
 
-    text_columns = set(role.model_grading_columns) - set(role.category_scores) - {AUDIT_COLUMN, STRONGEST_EVIDENCE}
+    text_columns = set(role.model_grading_columns) - set(role.category_scores) - {AUDIT_COLUMN}
     for column in text_columns:
         if not isinstance(row.get(column), str):
             raise ValueError(f"{column} must be a text field.")
     if any(row[column] == 0 for column in role.category_scores) and not row[MISSING_INFORMATION].strip():
         raise ValueError("Missing or Unclear Information must explain zero scores.")
-    strongest = _checked_citations(row.get(STRONGEST_EVIDENCE), sources, STRONGEST_EVIDENCE)
-    if len(strongest) > 3 or len(set(strongest)) != len(strongest) or not set(strongest).issubset(positive_citations):
-        raise ValueError("Strongest Evidence requires up to three distinct citations from positive-score audit entries.")
+    strongest = list(dict.fromkeys(
+        citation
+        for _, citations in sorted(scored_citations, key=lambda item: item[0], reverse=True)
+        for citation in citations
+    ))[:3]
     company, title = current_company_and_title(candidate)
     return {
         **row,
@@ -201,5 +224,6 @@ def finalize_cardboard_row(row: dict[str, Any], candidate: dict[str, Any], role:
         "Profile URL": str(candidate.get("linkedin_url") or ""),
         "Current Company": company,
         "Current Title": title,
+        AUDIT_COLUMN: validated_audit,
         STRONGEST_EVIDENCE: "\n".join(f"{path} — {quote}" for path, quote in strongest),
     }

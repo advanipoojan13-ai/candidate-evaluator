@@ -5,12 +5,23 @@ import re
 import unicodedata
 
 from . import safegold_performance_marketer as safegold_marketing
+from .cardboard import CARDBOARD_ROLE_KEY, build_cardboard_role
 from .roles import (
     FE_ORANGE_CAPABILITIES, SAFEGOLD_ALLOWED_SCORES, SAFEGOLD_CAPABILITIES, SAFEGOLD_TOTAL, RoleProfile,
 )
 
 
 def rubric_input_issue(rubric_text: str, role: RoleProfile) -> str:
+    if role.key == CARDBOARD_ROLE_KEY:
+        try:
+            rubric_role = build_cardboard_role(rubric_text)
+        except ValueError as exc:
+            return str(exc)
+        if (rubric_role.criterion_ids, rubric_role.category_scores, rubric_role.allowed_scores) != (
+            role.criterion_ids, role.category_scores, role.allowed_scores
+        ):
+            return "The Cardboard rubric does not match the saved scoring contract."
+        return ""
     if role.key == safegold_marketing.ROLE_KEY:
         return safegold_marketing.rubric_issue(rubric_text)
     if role.key == "safegold":

@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from . import safegold_performance_marketer as safegold_marketing
+from .cardboard import CARDBOARD_ROLE_KEY, finalize_cardboard_row
 from .roles import COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
 
 
@@ -209,7 +210,7 @@ def apply_calculated_fields(
         return scoring.calculate_grading(
             {key: row[key] for key in scoring.grading_schema()["required"] if key in row}, candidate, date.today(),
         )
-    calculated = dict(row)
+    calculated = finalize_cardboard_row(row, candidate, role) if role.key == CARDBOARD_ROLE_KEY else dict(row)
     if role.key == safegold_marketing.ROLE_KEY:
         calculated[role.total_column] = safegold_marketing.calculate_total(calculated)
         calculated[safegold_marketing.AUDIT] = safegold_marketing.assessed_audit(
@@ -253,6 +254,9 @@ def apply_calculated_fields(
         months = calculated.get(months_column)
         if _is_number(months) and float(months) >= 0:
             calculated[column] = _format_years_and_months(int(float(months)))
+
+    if role.key == CARDBOARD_ROLE_KEY:
+        return calculated
 
     experiences = candidate.get("experiences") or []
     current = next((experience for experience in experiences if experience.get("is_current")), None)

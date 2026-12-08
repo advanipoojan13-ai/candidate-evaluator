@@ -39,7 +39,7 @@ def load_profiles_from_text(text: str, *, head_sales: bool = False) -> list[dict
 
 
 def load_profiles(path: Union[str, Path], *, head_sales: bool = False) -> list[dict[str, Any]]:
-    return load_profiles_from_text(Path(path).read_text(encoding="utf-8"), head_sales=head_sales)
+    return load_profiles_from_text(Path(path).read_text(encoding="utf-8-sig"), head_sales=head_sales)
 
 
 def _profiles_from_object(data: dict[str, Any], head_sales: bool) -> list[dict[str, Any]]:
@@ -93,7 +93,8 @@ def _looks_like_profile(record: dict[str, Any]) -> bool:
     if object_type in {"userprofile", "peoplesearchresult", "linkedinjobapplicant"} or record_type == "people":
         return True
     profile_keys = {
-        "publicIdentifier", "linkedinUrl", "fullName", "experience",
+        "publicIdentifier", "linkedinUrl", "fullName", "experience", "experiences", "positions",
+        "currentPosition", "currentPositions",
         "public_identifier", "public_profile_url", "profile_url", "display_name",
         "work_experience", "current_positions", "candidate_id", "recruiter_candidate_id",
     }
@@ -104,6 +105,7 @@ def normalize_candidate(
     profile: dict[str, Any], index: int, *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
     safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False,
+    preserve_cardboard_evidence: bool = False,
 ) -> dict[str, Any]:
     specifics = _linkedin_specifics(profile)
     experience_items, current_positions = _experience_items(profile, specifics)
@@ -201,6 +203,10 @@ def normalize_candidate(
             *_normalize_writing_entries(profile, specifics, "writingSamples", "writing_samples"),
             *_normalize_writing_entries(profile, specifics, "featured", "featuredItems", "featured_items"),
         ]
+    if preserve_cardboard_evidence:
+        from .cardboard_evidence import extract_cardboard_evidence
+
+        candidate["cardboard_evidence"] = extract_cardboard_evidence(profile, unipile=is_unipile)
     candidate["source_row"] = build_source_row(candidate)
     return candidate
 
@@ -208,13 +214,13 @@ def normalize_candidate(
 def normalize_candidates(
     profiles: list[dict[str, Any]], *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
-    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False,
+    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
 ) -> list[dict[str, Any]]:
     candidates = [
         normalize_candidate(
             profile, index, head_sales=head_sales, include_project_dates=include_project_dates,
             peeko=peeko, safegold=safegold, safegold_marketing=safegold_marketing, lucio=lucio,
-            lucio_copywriter=lucio_copywriter,
+            lucio_copywriter=lucio_copywriter, preserve_cardboard_evidence=preserve_cardboard_evidence,
         )
         for index, profile in enumerate(profiles)
     ]

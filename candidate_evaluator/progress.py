@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover - non-Unix fallback
 from . import safegold_performance_marketer as safegold_marketing
 from .constants import OUTPUTS_DIR, RUNS_DIR
 from .providers import DEFAULT_PROVIDER_KEY, get_provider
+from .cardboard import CARDBOARD_ROLE_KEY
 from .roles import DEFAULT_ROLE_KEY, RoleProfile, get_role_profile, prepare_output_rows
 from .validation import normalize_rationale_row
 
@@ -40,6 +41,8 @@ def init_run(
     provider_key: str = DEFAULT_PROVIDER_KEY,
     reasoning_effort: str = "none",
 ) -> Path:
+    if role_key == CARDBOARD_ROLE_KEY:
+        get_role_profile(role_key, rubric_text=rubric_text)
     path = run_dir(run_id)
     path.mkdir(parents=True, exist_ok=True)
     _write_json(path / "candidates.json", candidates)
@@ -68,11 +71,8 @@ def run_select_options() -> dict[str, str]:
             options[f"{run_id} — progress file temporarily unreadable"] = run_id
             continue
         try:
-            role = get_role_profile(
-                status.get("role", DEFAULT_ROLE_KEY),
-                status.get("custom_role_config"),
-            )
-        except ValueError:
+            role = role_for_run(run_id)
+        except (ValueError, OSError):
             options[f"{run_id} — invalid saved role configuration"] = run_id
             continue
         counts = _counts_from_status(status)
@@ -392,11 +392,11 @@ def candidate_status_rows(run_id: str, role_key: Optional[str] = None) -> list[d
         else:
             score_fields = {
                 role.total_column: result.get(role.total_column, ""),
-                role.outcome_column: (
+                **({role.outcome_column: (
                     rank_by_url.get(result.get("Profile URL"), "")
                     if role.ranked
                     else result.get(role.outcome_column, "")
-                ),
+                )} if role.outcome_column else {}),
             }
         rows.append(
             {
@@ -425,7 +425,7 @@ def completed_preview_rows(run_id: str, role_key: Optional[str] = None) -> list[
         {
             "Candidate Name": row.get("Candidate Name") or row.get("Candidate", ""),
             role.total_column: row.get(role.total_column, ""),
-            role.outcome_column: row.get(role.outcome_column, ""),
+            **({role.outcome_column: row.get(role.outcome_column, "")} if role.outcome_column else {}),
             "Score Rationale": row.get("Score Rationale", ""),
         }
         for row in rows
@@ -435,6 +435,9 @@ def completed_preview_rows(run_id: str, role_key: Optional[str] = None) -> list[
 def role_for_run(run_id: str, override_role_key: Optional[str] = None) -> RoleProfile:
     status = load_status(run_id)
     role_key = override_role_key or status.get("role", DEFAULT_ROLE_KEY)
+    if role_key == CARDBOARD_ROLE_KEY:
+        rubric_text = (run_dir(run_id) / "rubric.md").read_text(encoding="utf-8")
+        return get_role_profile(role_key, rubric_text=rubric_text)
     role = get_role_profile(role_key, status.get("custom_role_config"))
     if role_key == "safegold":
         from .safegold import LEGACY_OUTPUT_COLUMNS, LEGACY_SCORES, LEGACY_TOTAL

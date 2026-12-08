@@ -8,6 +8,7 @@ from typing import Any, Optional
 from json_repair import repair_json
 from openai import OpenAI
 
+from .cardboard import CARDBOARD_ROLE_KEY, cardboard_output_schema
 from .evidence import custom_evidence_payload
 from .extractor import merge_duplicate_experiences
 from .providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDER_KEY, ProviderProfile, get_provider
@@ -80,7 +81,7 @@ def evaluate_candidates(
         raise ValueError(f"An evaluation batch must contain between 1 and {BATCH_SIZE} candidates.")
 
     provider = get_provider(provider_key)
-    role = role_profile or get_role_profile(role_key)
+    role = role_profile or get_role_profile(role_key, rubric_text=rubric_text)
     if role.key == "portfolio_links":
         from .url_links import evaluate
         return BatchEvaluationResults(
@@ -357,6 +358,15 @@ def _response_content(response: Any, provider: ProviderProfile) -> str:
 
 
 def _candidate_payload(candidate: dict[str, Any], role: RoleProfile) -> dict[str, Any]:
+    if role.key == CARDBOARD_ROLE_KEY:
+        evidence = candidate.get("cardboard_evidence")
+        if not isinstance(evidence, dict):
+            raise ValueError("Re-import this profile using the Cardboard role to retain original evidence paths.")
+        return {
+            "Candidate": candidate.get("candidate_name", ""),
+            "Profile URL": candidate.get("linkedin_url", ""),
+            **evidence,
+        }
     experiences = candidate.get("experiences") or []
     if role.key in {"backend", "ai_engineer_trj", "head_sales", "zeiss_visiogen", "peeko", "peeko2", "sde3", "fe_orange", "safegold", "lucio", COPYWRITER_ROLE_KEY}:
         experiences = merge_duplicate_experiences(
@@ -564,4 +574,6 @@ def _grading_properties(role: RoleProfile, columns: list[str]) -> dict[str, Any]
             properties[column] = {"type": "integer", "minimum": 0}
         else:
             properties[column] = {"type": "string"}
+    if role.key == CARDBOARD_ROLE_KEY:
+        properties.update(cardboard_output_schema(role))
     return properties

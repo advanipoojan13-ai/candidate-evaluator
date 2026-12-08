@@ -268,6 +268,23 @@ def test_audit_states_and_gap_notes_are_checked(role):
 
 
 
+@pytest.mark.parametrize("score", [0, 2, 3])
+def test_mention_only_uses_the_criteria_lowest_positive_rubric_score(rubric, score):
+    edited = rubric.replace("0, 1, 3, 5, 8 | 8 | Google", "0, 2, 3, 5, 8 | 8 | Google", 1)
+    edited = edited.replace("| 1 | Google Ads", "| 2 | Google Ads", 1)
+    role = get_role_profile(CARDBOARD_ROLE_KEY, rubric_text=edited)
+    record = candidate(headline="Google Ads Specialist")
+    proof = [{"source_path": "$.headline", "quote": "Google Ads Specialist"}]
+    row = grading(role, score=score, citations=proof)
+    row[AUDIT_COLUMN]["C1"]["evidence_state"] = "Mention only"
+
+    if score == 2:
+        assert apply_calculated_fields(row, record, role)[role.total_column] == 2
+    else:
+        with pytest.raises(ValueError, match="audit state does not match|requires the lowest positive rubric score"):
+            apply_calculated_fields(row, record, role)
+
+
 def test_quote_formatting_is_normalized_and_original_excerpt_is_saved(role):
     original = 'Managed  “Google Ads” —\n  Search campaigns.'
     proof = [{"source_path": "$.headline", "quote": 'Managed "Google Ads" - Search campaigns.'}]

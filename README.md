@@ -43,7 +43,7 @@ Each saved run stores its role. Custom runs also store the complete custom confi
 
 Select **Cardboard — Growth (Performance)** and upload the LinkedIn JSON. The bundled rubric loads automatically. Upload a revised Markdown file to use it for a new run. Keep the criteria summary and tier tables in agreement when changing allowed scores. Each saved run uses the rubric it started with.
 
-The model cites original JSON fields for positive scores. Python checks those quotes, the allowed scores, and the total. Source quotes and criterion audit data are retained in the saved run, while CSV and Excel contain the candidate-facing evaluation columns.
+The model cites original JSON fields for positive scores. Python checks those quotes, allowing whitespace and typography differences, then saves the original excerpts and builds Strongest Evidence from the validated audit. Python also checks the allowed scores and calculates the total. Source quotes and criterion audit data are retained in the saved run, while CSV and Excel contain the candidate-facing evaluation columns.
 
 ## Custom Roles
 

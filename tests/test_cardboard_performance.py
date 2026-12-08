@@ -50,7 +50,6 @@ def grading(role, score=0, citations=()):
             "reason": "Direct execution" if value else "No qualifying evidence supplied",
             "sources": list(citations) if value else [],
         }
-    output["Strongest Evidence"] = list(citations) if score else []
     output["Missing or Unclear Information"] = "The profile has no qualifying evidence for the remaining criteria."
     output["Score Rationale"] = "The available evidence establishes the listed campaign activity."
     return output
@@ -227,12 +226,12 @@ def test_sparse_profile_has_valid_explicit_zero_but_unavailable_profile_is_skipp
         ([], "requires an anchor and original quote"),
         ([{"source_path": "$.headline", "quote": "Managed Meta"}], "does not match"),
         ([{"source_path": "$.skills[0]", "quote": "Google Ads"}], "does not match"),
-        ([{"source_path": "$.headline", "quote": "Managed Google Ads"}], "does not match"),
+        ([{"source_path": "$.headline", "quote": "Oversaw Google Ads"}], "does not match"),
         ([{"source_path": [], "quote": "Google Ads"}], "does not match"),
     ],
 )
 def test_positive_evidence_must_match_a_permitted_original_field(role, citations, message):
-    record = candidate(headline="Managed  Google Ads", skills=["Google Ads"])
+    record = candidate(headline="Managed  Google Ads", summary="Managed Meta", skills=["Google Ads"])
     with pytest.raises(ValueError, match=message):
         apply_calculated_fields(grading(role, score=3, citations=citations), record, role)
 
@@ -253,16 +252,12 @@ def test_score_total_and_sources_are_separate_from_raw_text(role):
     assert any("50 words" in error for error in validate_output_row(final, role))
 
 
-def test_audit_states_gap_notes_and_strongest_evidence_are_checked(role):
+def test_audit_states_and_gap_notes_are_checked(role):
     proof = [{"source_path": "$.headline", "quote": "Google Ads"}]
     record = candidate(headline="Google Ads")
     row = grading(role, score=1, citations=proof)
     row[AUDIT_COLUMN]["C1"]["evidence_state"] = "Mention only"
     assert apply_calculated_fields(row, record, role)[role.total_column] == 1
-    row["Strongest Evidence"] *= 4
-    with pytest.raises(ValueError, match="up to three"):
-        apply_calculated_fields(row, record, role)
-    row["Strongest Evidence"] = []
     row["Missing or Unclear Information"] = ""
     with pytest.raises(ValueError, match="explain zero scores"):
         apply_calculated_fields(row, record, role)
@@ -270,6 +265,28 @@ def test_audit_states_gap_notes_and_strongest_evidence_are_checked(role):
     row[AUDIT_COLUMN]["C1"]["evidence_state"] = "No qualifying evidence"
     with pytest.raises(ValueError, match="does not match"):
         apply_calculated_fields(row, record, role)
+
+
+
+def test_quote_formatting_is_normalized_and_original_excerpt_is_saved(role):
+    original = 'Managed  “Google Ads” —\n  Search campaigns.'
+    proof = [{"source_path": "$.headline", "quote": 'Managed "Google Ads" - Search campaigns.'}]
+    row = grading(role, score=3, citations=proof)
+    final = apply_calculated_fields(row, candidate(headline=original), role)
+    assert final[AUDIT_COLUMN]["C1"]["sources"] == [{"source_path": "$.headline", "quote": original}]
+    assert final["Strongest Evidence"] == f"$.headline — {original}"
+    assert row[AUDIT_COLUMN]["C1"]["sources"] == proof
+
+
+def test_strongest_evidence_is_built_from_unique_validated_audit_quotes(role):
+    excerpts = ["Ran Google Ads", "Optimized bids", "Managed budgets", "Reported CPA"]
+    original = " / ".join(excerpts)
+    proof = [{"source_path": "$.headline", "quote": excerpt} for excerpt in excerpts]
+    row = grading(role, score=3, citations=[proof[0], *proof])
+    row["Strongest Evidence"] = [{"source_path": "$.headline", "quote": "Invented claim"}] * 4
+    row[AUDIT_COLUMN]["C2"]["sources"] = [proof[3]]
+    final = apply_calculated_fields(row, candidate(headline=original), role)
+    assert final["Strongest Evidence"].splitlines() == [f"$.headline — {excerpt}" for excerpt in excerpts[:3]]
 
 
 @pytest.mark.parametrize("provider", ["openai", "deepseek"])
@@ -301,7 +318,7 @@ def test_mocked_provider_batch_validates_each_cardboard_candidate(monkeypatch, r
     assert json.loads(request)["candidates"][0]["candidate"]["profile"]["$.headline"] == "Managed Google Ads"
     fields = schema["properties"]["evaluations"]["items"]["properties"]["grading"]["properties"]
     assert fields["Google Ads depth score (/8)"]["enum"] == [0, 1, 3, 5, 8]
-    assert role.total_column not in fields and "Current Company" not in fields
+    assert not {role.total_column, "Current Company", "Strongest Evidence"} & fields.keys()
 
 
 def test_saved_run_restores_uploaded_contract_and_exports_csv_and_xlsx(monkeypatch, tmp_path, rubric):

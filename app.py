@@ -45,6 +45,7 @@ from candidate_evaluator.providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDE
 from candidate_evaluator.cardboard import CARDBOARD_ROLE_KEY, CARDBOARD_RUBRIC
 from candidate_evaluator.rubric_contract import rubric_input_issue
 from candidate_evaluator.roles import (
+    CARDBOARD_BACKEND_ROLE_KEY,
     COPYWRITER_ROLE_KEY,
     CUSTOM_EVIDENCE_SOURCES,
     CUSTOM_ROLE_KEY,
@@ -378,6 +379,7 @@ def _default_rubric_path(role_key: str) -> str:
         "ai_engineer_trj": "ai_engineer_trj.md",
         "sde3": "sde3.md",
         "fe_orange": "fe_orange.md",
+        CARDBOARD_BACKEND_ROLE_KEY: "cardboard_backend.md",
         "peeko2": "peeko2.md",
         "safegold": "safegold.md",
         "lucio": "lucio.md",
@@ -400,6 +402,8 @@ def _load_inputs(
     lucio = role_key == "lucio"
     lucio_copywriter = role_key == COPYWRITER_ROLE_KEY
     include_project_dates = role_key in {"fe_orange", "lucio", COPYWRITER_ROLE_KEY} or safegold_marketing
+    cardboard_backend = role_key == CARDBOARD_BACKEND_ROLE_KEY
+    include_project_dates = include_project_dates or cardboard_backend
     peeko = role_key in {"peeko", "peeko2"}
     safegold = role_key == "safegold"
     preserve_cardboard_evidence = role_key == CARDBOARD_ROLE_KEY
@@ -407,13 +411,13 @@ def _load_inputs(
         if json_upload is not None:
             candidates = _candidates_from_json_text(
                 json_upload.getvalue().decode("utf-8-sig"), head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence,
+                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence, cardboard_backend,
             )
         elif sample_path:
             path = Path(sample_path)
             candidates = _candidates_from_json_path(
                 str(path), path.stat().st_mtime_ns, head_sales, include_project_dates, peeko, safegold,
-                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence,
+                safegold_marketing, lucio, lucio_copywriter, preserve_cardboard_evidence, cardboard_backend,
             )
     except Exception as exc:
         st.error(f"Could not read LinkedIn JSON: {exc}")
@@ -432,13 +436,14 @@ def _load_inputs(
 def _candidates_from_json_text(
     text: str, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
-    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
+    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False, cardboard_backend: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles_from_text(text, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
         safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
         preserve_cardboard_evidence=preserve_cardboard_evidence,
+        cardboard_backend=cardboard_backend,
     )
 
 
@@ -446,13 +451,14 @@ def _candidates_from_json_text(
 def _candidates_from_json_path(
     path: str, mtime_ns: int, head_sales: bool, include_project_dates: bool = False,
     peeko: bool = False, safegold: bool = False, safegold_marketing: bool = False, lucio: bool = False,
-    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
+    lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False, cardboard_backend: bool = False,
 ) -> list[dict[str, Any]]:
     return normalize_candidates(
         load_profiles(path, head_sales=head_sales), head_sales=head_sales,
         include_project_dates=include_project_dates, peeko=peeko, safegold=safegold,
         safegold_marketing=safegold_marketing, lucio=lucio, lucio_copywriter=lucio_copywriter,
         preserve_cardboard_evidence=preserve_cardboard_evidence,
+        cardboard_backend=cardboard_backend,
     )
 
 

@@ -13,7 +13,7 @@ from .evidence import custom_evidence_payload
 from .extractor import merge_duplicate_experiences
 from .providers import DEEPSEEK_PROVIDER_KEY, DEFAULT_PROVIDER_KEY, ProviderProfile, get_provider
 from . import safegold_performance_marketer as safegold_marketing
-from .roles import COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
+from .roles import CARDBOARD_BACKEND_ROLE_KEY, COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
 from .rubric_contract import rubric_input_issue
 
 BATCH_SIZE = 5
@@ -368,9 +368,9 @@ def _candidate_payload(candidate: dict[str, Any], role: RoleProfile) -> dict[str
             **evidence,
         }
     experiences = candidate.get("experiences") or []
-    if role.key in {"backend", "ai_engineer_trj", "head_sales", "zeiss_visiogen", "peeko", "peeko2", "sde3", "fe_orange", "safegold", "lucio", COPYWRITER_ROLE_KEY}:
+    if role.key in {"backend", "ai_engineer_trj", "head_sales", "zeiss_visiogen", "peeko", "peeko2", "sde3", "fe_orange", "safegold", "lucio", COPYWRITER_ROLE_KEY, CARDBOARD_BACKEND_ROLE_KEY}:
         experiences = merge_duplicate_experiences(
-            experiences, preserve_employment_details=role.key in {"peeko", "peeko2", "safegold", "lucio", COPYWRITER_ROLE_KEY}
+            experiences, preserve_employment_details=role.key in {"peeko", "peeko2", "safegold", "lucio", COPYWRITER_ROLE_KEY, CARDBOARD_BACKEND_ROLE_KEY}
         )
     candidate = {**candidate, "experiences": experiences}
     payload = {
@@ -403,14 +403,17 @@ def _candidate_payload(candidate: dict[str, Any], role: RoleProfile) -> dict[str
             {field: experience.get(field) for field in role.experience_fields if field in experience}
             for experience in filtered_payload["experiences"]
         ]
-    if role.key in {"sde3", "fe_orange"} and filtered_payload.get("experiences"):
+    if role.key in {"sde3", "fe_orange", CARDBOARD_BACKEND_ROLE_KEY} and filtered_payload.get("experiences"):
         from .dates import prepare_experience_dates
 
         filtered_payload["experiences"] = prepare_experience_dates(filtered_payload["experiences"], date.today())
-    if role.key == "fe_orange" and filtered_payload.get("Projects"):
+    if role.key in {"fe_orange", CARDBOARD_BACKEND_ROLE_KEY} and filtered_payload.get("Projects"):
         from .dates import prepare_experience_dates
 
         filtered_payload["Projects"] = prepare_experience_dates(filtered_payload["Projects"], date.today())
+    if role.key == CARDBOARD_BACKEND_ROLE_KEY:
+        for key in ("LinkedIn Profile ID", "LinkedIn URL", "Candidate Name"):
+            filtered_payload.pop(key)
     if role.key == COPYWRITER_ROLE_KEY:
         # The name helps match bylines. Other identity fields stay in Python.
         for key in ("LinkedIn Profile ID", "LinkedIn URL"):

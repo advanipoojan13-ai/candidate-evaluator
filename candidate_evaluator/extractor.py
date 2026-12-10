@@ -105,7 +105,7 @@ def normalize_candidate(
     profile: dict[str, Any], index: int, *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
     safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False,
-    preserve_cardboard_evidence: bool = False,
+    preserve_cardboard_evidence: bool = False, cardboard_backend: bool = False,
 ) -> dict[str, Any]:
     specifics = _linkedin_specifics(profile)
     experience_items, current_positions = _experience_items(profile, specifics)
@@ -115,7 +115,7 @@ def normalize_candidate(
         _normalize_experience(
             exp, i, unipile=is_unipile, current_position=current_positions,
             head_sales=head_sales_unipile, peeko=peeko, safegold=safegold, lucio=lucio,
-            lucio_copywriter=lucio_copywriter,
+            lucio_copywriter=lucio_copywriter, cardboard_backend=cardboard_backend,
         )
         for i, exp in enumerate(experience_items)
         if isinstance(exp, dict) and (exp or not head_sales_unipile)
@@ -214,13 +214,14 @@ def normalize_candidate(
 def normalize_candidates(
     profiles: list[dict[str, Any]], *, head_sales: bool = False,
     include_project_dates: bool = False, peeko: bool = False, safegold: bool = False,
-    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False,
+    safegold_marketing: bool = False, lucio: bool = False, lucio_copywriter: bool = False, preserve_cardboard_evidence: bool = False, cardboard_backend: bool = False,
 ) -> list[dict[str, Any]]:
     candidates = [
         normalize_candidate(
             profile, index, head_sales=head_sales, include_project_dates=include_project_dates,
             peeko=peeko, safegold=safegold, safegold_marketing=safegold_marketing, lucio=lucio,
             lucio_copywriter=lucio_copywriter, preserve_cardboard_evidence=preserve_cardboard_evidence,
+            cardboard_backend=cardboard_backend,
         )
         for index, profile in enumerate(profiles)
     ]
@@ -412,7 +413,7 @@ def merge_duplicate_experiences(
 def _normalize_experience(
     exp: dict[str, Any], index: int, *, unipile: bool = False, current_position: bool = False,
     head_sales: bool = False, peeko: bool = False, safegold: bool = False, lucio: bool = False,
-    lucio_copywriter: bool = False,
+    lucio_copywriter: bool = False, cardboard_backend: bool = False,
 ) -> dict[str, Any]:
     start_value = _first_raw(exp, "startDate", "start", "started_on")
     end_value = _first_raw(exp, "endDate", "end", "ended_on")
@@ -427,7 +428,7 @@ def _normalize_experience(
     # ``ended_on: null``. Both shapes mean the role is open-ended.
     unipile_open_ended = False
     if unipile and end_value in (None, ""):
-        if peeko or safegold or lucio or lucio_copywriter:
+        if peeko or safegold or lucio or lucio_copywriter or cardboard_backend:
             try:
                 parsed_start = _parse_date(start_date)
             except ValueError:
@@ -443,6 +444,11 @@ def _normalize_experience(
         else:
             unipile_open_ended = start_value not in (None, "")
     tools = _string_list(_first_list(exp.get("tools"), exp.get("technologies"))) if peeko or safegold or lucio else []
+    skills = _string_list(exp.get("skills"))
+    if cardboard_backend:
+        skills = list(dict.fromkeys([
+            *skills, *_string_list(exp.get("tools")), *_string_list(exp.get("technologies")),
+        ]))
     normalized = {
         "index": index,
         "company_name": company,
@@ -463,7 +469,7 @@ def _normalize_experience(
         ),
         "duration": _clean(exp.get("duration")),
         # Kept internal for rubrics that explicitly allow role-attached skills.
-        "experience_skills": _string_list(exp.get("skills")),
+        "experience_skills": skills,
         **({"experience_tools": tools} if tools else {}),
     }
     if lucio:

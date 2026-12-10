@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from . import safegold_performance_marketer as safegold_marketing
 from .cardboard import CARDBOARD_ROLE_KEY, finalize_cardboard_row
-from .roles import COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
+from .roles import CARDBOARD_BACKEND_ROLE_KEY, COPYWRITER_ROLE_KEY, RoleProfile, get_role_profile
 
 
 SDE3_RATIONALE_MAX_WORDS = 150
@@ -40,7 +40,7 @@ def normalize_rationale_row(
     """Cap rationale for roles with export-time limits, preserving numeric scores."""
     role = _resolve_role(role_or_key)
     normalized = dict(row)
-    if role.key in {"sde3", "fe_orange", "safegold", safegold_marketing.ROLE_KEY} and "Score Rationale" in normalized:
+    if role.key in {"sde3", "fe_orange", "safegold", safegold_marketing.ROLE_KEY, CARDBOARD_BACKEND_ROLE_KEY} and "Score Rationale" in normalized:
         normalized["Score Rationale"] = limit_rationale(
             str(normalized["Score Rationale"] or ""), max_words=role.rationale_max_words
         )
@@ -231,6 +231,21 @@ def apply_calculated_fields(
 
         normalize_grading(calculated, role.allowed_scores)
 
+    if role.key == CARDBOARD_BACKEND_ROLE_KEY:
+        from .dates import prepare_experience_dates
+
+        for column, maximum in role.component_score_maxima.items():
+            value = calculated.get(column)
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise ValueError(f"{column} must be an explicit JSON integer from 0 to {maximum}.")
+        for column, allowed in (role.column_enums or {}).items():
+            if calculated.get(column) not in allowed:
+                raise ValueError(f"{column} must be Yes or No.")
+        dated_records = [*(candidate.get("experiences") or []), *(candidate.get("projects") or [])]
+        if any(record["calculated_dates"]["date_quality_warning"]
+               for record in prepare_experience_dates(dated_records, date.today())):
+            calculated["Date-Quality Warning"] = "Yes"
+
     for category_column, rule in (role.component_scoring or {}).items():
         component_values = [calculated.get(column) for column in rule.columns]
         if all(_is_number(value) for value in component_values):
@@ -260,7 +275,7 @@ def apply_calculated_fields(
 
     experiences = candidate.get("experiences") or []
     current = next((experience for experience in experiences if experience.get("is_current")), None)
-    current = current or (experiences[0] if experiences and role.key not in {"safegold", "lucio", COPYWRITER_ROLE_KEY} else {})
+    current = current or (experiences[0] if experiences and role.key not in {"safegold", "lucio", COPYWRITER_ROLE_KEY, CARDBOARD_BACKEND_ROLE_KEY} else {})
     if "Current Company" in role.grading_columns:
         calculated["Current Company"] = current.get("company_name", "")
     if "Current Title" in role.grading_columns:
